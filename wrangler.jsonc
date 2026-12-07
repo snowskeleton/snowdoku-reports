@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "snowdoku-reports",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  // No request logs: they would hold IP addresses.
+  "logpush": false,
+  "workers_dev": true,
+  "routes": [{ "pattern": "reports.lyonslabs.net", "custom_domain": true }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "snowdoku-reports",
+      "database_id": "0e619ec5-0106-460b-b8af-71e81c5caf6c",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Per-client request limit, counted by Cloudflare at the edge; nothing is stored by us.
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "4711", "simple": { "limit": 30, "period": 60 } }
+  ],
+  "vars": {
+    // Not a secret: it ships in the app. It only keeps casual scanners out.
+    "CLIENT_TOKEN": "snowdoku-app-v1"
+  }
+}

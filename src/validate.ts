@@ -1,0 +1,147 @@
+// Checks one SolveReport (schema 2, from the Snowdoku app's App/Statistics/SolveReport.swift) and
+// turns it into a database row. Unknown fields are dropped, never stored.
+
+export const LIMITS = {
+  /** Reports per request. */
+  batch: 100,
+  /** Request body as sent (gzipped). */
+  compressedBytes: 256 * 1024,
+  /** Request body after gunzip. */
+  bodyBytes: 2 * 1024 * 1024,
+  /** Moves per report: a game places at most 81 digits. */
+  moves: 100,
+  appVersion: 32,
+  identifier: 48,
+};
+
+export const SCHEMAS = [2];
+const KINDS = ["random", "daily", "practice", "drill"];
+const PLATFORMS = ["iOS", "macOS"];
+const LEVELS = [
+  "beginner1", "beginner2",
+  "easy1", "easy2", "easy3",
+  "medium1", "medium2", "medium3", "medium4",
+  "hard1", "hard2", "hard3", "hard4",
+  "expert1", "expert2", "expert3", "expert4",
+  "master1", "master2", "master3",
+  "impossible",
+];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const GRID = /^[0-9]{81}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+// Technique raw values are camelCase identifiers; the list grows with the engine, so only the shape is checked.
+const TECHNIQUE = new RegExp(`^[A-Za-z][A-Za-z0-9]{0,${LIMITS.identifier - 1}}$`);
+const VERSION = new RegExp(`^[0-9A-Za-z.+-]{1,${LIMITS.appVersion}}$`);
+const MAX_SECONDS = 7 * 24 * 3600;
+const MAX_COUNT = 100_000;
+
+export interface Move {
+  technique: string;
+  seconds: number;
+  at: number;
+  mistakes: number;
+  hintLevel?: number;
+  applied: boolean;
+}
+
+export interface Row {
+  id: string;
+  schema: number;
+  app_version: string;
+  platform: string;
+  day: string;
+  kind: string;
+  puzzle: string;
+  start: string | null;
+  difficulty: number;
+  hardest: string;
+  drill_technique: string | null;
+  solver_level: string | null;
+  seconds: number;
+  mistakes: number;
+  hints_used: number;
+  move_count: number;
+  moves: string;
+}
+
+export class Invalid extends Error {}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+function str(o: Record<string, unknown>, key: string, pattern: RegExp): string {
+  const v = o[key];
+  if (typeof v !== "string" || !pattern.test(v)) throw new Invalid(`bad ${key}`);
+  return v;
+}
+
+function optStr(o: Record<string, unknown>, key: string, pattern: RegExp): string | null {
+  return o[key] === undefined || o[key] === null ? null : str(o, key, pattern);
+}
+
+function oneOf(o: Record<string, unknown>, key: string, values: string[]): string {
+  const v = o[key];
+  if (typeof v !== "string" || !values.includes(v)) throw new Invalid(`bad ${key}`);
+  return v;
+}
+
+function num(o: Record<string, unknown>, key: string, max: number): number {
+  const v = o[key];
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > max) throw new Invalid(`bad ${key}`);
+  return v;
+}
+
+function int(o: Record<string, unknown>, key: string, min: number, max: number): number {
+  const v = o[key];
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) throw new Invalid(`bad ${key}`);
+  return v;
+}
+
+function move(v: unknown): Move {
+  if (!isObject(v)) throw new Invalid("bad move");
+  const m: Move = {
+    technique: str(v, "technique", TECHNIQUE),
+    seconds: num(v, "seconds", MAX_SECONDS),
+    at: num(v, "at", MAX_SECONDS),
+    mistakes: int(v, "mistakes", 0, MAX_COUNT),
+    applied: (() => {
+      if (typeof v.applied !== "boolean") throw new Invalid("bad applied");
+      return v.applied;
+    })(),
+  };
+  if (v.hintLevel !== undefined && v.hintLevel !== null) m.hintLevel = int(v, "hintLevel", 0, 100);
+  return m;
+}
+
+/** The report's id, if it has a usable one, so a rejection can name it. */
+export function reportId(v: unknown): string | null {
+  return isObject(v) && typeof v.id === "string" && UUID.test(v.id) ? v.id : null;
+}
+
+export function toRow(v: unknown): Row {
+  if (!isObject(v)) throw new Invalid("not an object");
+  const schema = v.schema;
+  if (typeof schema !== "number" || !SCHEMAS.includes(schema)) throw new Invalid("unsupported schema");
+  const id = str(v, "id", UUID).toLowerCase();
+  if (!Array.isArray(v.moves)) throw new Invalid("bad moves");
+  if (v.moves.length > LIMITS.moves) throw new Invalid("too many moves");
+  const moves = v.moves.map(move);
+  return {
+    id,
+    schema,
+    app_version: str(v, "appVersion", VERSION),
+    platform: oneOf(v, "platform", PLATFORMS),
+    day: str(v, "day", DAY),
+    kind: oneOf(v, "kind", KINDS),
+    puzzle: str(v, "puzzle", GRID),
+    start: optStr(v, "start", GRID),
+    difficulty: int(v, "difficulty", 1, 7),
+    hardest: str(v, "hardest", TECHNIQUE),
+    drill_technique: optStr(v, "drillTechnique", TECHNIQUE),
+    solver_level: v.solverLevel === undefined || v.solverLevel === null ? null : oneOf(v, "solverLevel", LEVELS),
+    seconds: num(v, "seconds", MAX_SECONDS),
+    mistakes: int(v, "mistakes", 0, MAX_COUNT),
+    hints_used: int(v, "hintsUsed", 0, MAX_COUNT),
+    move_count: moves.length,
+    moves: JSON.stringify(moves),
+  };
+}
