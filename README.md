@@ -42,18 +42,24 @@ npx wrangler dev    # local server with a local D1
 
 ## Deploy
 
-Cloudflare Workers Builds is connected to this repo:
+Cloudflare Workers Builds is connected to this repo. Its settings (Worker → Settings → Build) should be:
 
-- **Push to `main`**: runs `npm test`, then `npm run deploy` (applies new migrations to `snowdoku-reports`, then `wrangler deploy`).
-- **Any other branch or pull request**: runs `npm test`, then `npm run preview`, which uploads a *preview version* of the Worker with the `preview` environment. It is never deployed to `reports.lyonslabs.net`, and it is bound to its own database, `snowdoku-reports-preview`, so previews never touch real reports. Cloudflare comments the preview URL on the pull request (also `https://<branch>-snowdoku-reports.isaac-6bd.workers.dev`).
+| Setting | Value |
+|---|---|
+| Build command | `npm test` |
+| Deploy command | `npm run deploy` (applies new migrations to `snowdoku-reports`, then `wrangler deploy`) |
+| Non-production branch deploy command | `npx wrangler preview` (or `npm run preview`) |
 
-The preview database is shared by every branch and is disposable; clear it with `npx wrangler d1 execute snowdoku-reports-preview --remote --command "DELETE FROM reports"`.
+- **Push to `main`**: tests, then deploys to `reports.lyonslabs.net`.
+- **Any other branch or pull request**: tests, then a *Preview* named after the branch (`https://<branch>-snowdoku-reports.isaac-6bd.workers.dev`; Cloudflare comments it on the pull request). Previews use the `previews` block in `wrangler.jsonc`: their own database, `snowdoku-reports-preview`, and their own rate-limit counter, so they never touch real reports or production traffic.
+
+The preview database is shared by every branch and is disposable. `wrangler preview` doesn't apply migrations, so after adding one, run it on the preview database too: `npx wrangler d1 execute snowdoku-reports-preview --remote --file migrations/<new file>.sql`. Clear it with `npx wrangler d1 execute snowdoku-reports-preview --remote --command "DELETE FROM reports"`. Delete a branch's preview with `npx wrangler preview delete --name <branch>`.
 
 By hand (signed in with `npx wrangler login`; Wrangler isn't installed globally):
 
 ```sh
 npm run deploy    # production
-npm run preview   # a preview version of the current checkout
+npm run preview   # a Preview named after the current branch
 ```
 
 The custom domain `reports.lyonslabs.net` is set in `wrangler.jsonc`, and `deploy` keeps it attached.
