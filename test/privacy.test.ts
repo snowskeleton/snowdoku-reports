@@ -9,7 +9,7 @@ describe("privacy page", () => {
     expect(res.headers.get("Content-Type")).toContain("text/html");
     const html = await res.text();
     expect(html).toContain("<h1>Privacy Policy</h1>");
-    expect(html).toContain("<h2>Solve reports</h2>");
+    expect(html).toContain("<h2>Usage data</h2>");
   });
 
   it("renders headings, lists, bold and links, and escapes the rest", () => {
