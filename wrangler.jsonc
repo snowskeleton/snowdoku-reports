@@ -23,5 +23,28 @@
   "vars": {
     // Not a secret: it ships in the app. It only keeps casual scanners out.
     "CLIENT_TOKEN": "snowdoku-app-v1"
+  },
+  "env": {
+    // Branch previews: versions of the same Worker (Workers Builds requires the name to match),
+    // uploaded but never deployed, bound to their own database so they never touch real reports.
+    // Built by `npm run preview` on every non-main branch.
+    "preview": {
+      "name": "snowdoku-reports",
+      "workers_dev": true,
+      "preview_urls": true,
+      "routes": [],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "snowdoku-reports-preview",
+          "database_id": "b55586b3-3ee8-4fb3-9b55-19115e92582d",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "ratelimits": [
+        { "name": "LIMITER", "namespace_id": "4711", "simple": { "limit": 30, "period": 60 } }
+      ],
+      "vars": { "CLIENT_TOKEN": "snowdoku-app-v1" }
+    }
   }
 }

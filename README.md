@@ -3,7 +3,7 @@
 A Cloudflare Worker that collects Snowdoku's solve reports into a D1 database. Each finished game in the app builds a `SolveReport`: the puzzle, the technique each move needed and how long it took, mistakes, hints, and the player's on-device solver level. The app uploads them in gzipped batches. The Worker checks and stores them, and that's all it does. Grading technique difficulty from everyone's solves happens offline, on exports, with the app repo's `sudokugen`.
 
 - Endpoint: `https://reports.lyonslabs.net` (also `https://snowdoku-reports.isaac-6bd.workers.dev`)
-- D1 database: `snowdoku-reports` (`0e619ec5-0106-460b-b8af-71e81c5caf6c`), table `reports`
+- D1 database: `snowdoku-reports` (`0e619ec5-0106-460b-b8af-71e81c5caf6c`), table `reports`; previews use `snowdoku-reports-preview`
 
 ## What it stores
 
@@ -42,16 +42,23 @@ npx wrangler dev    # local server with a local D1
 
 ## Deploy
 
-Wrangler isn't installed globally, so use `npx wrangler`. You need to be signed in (`npx wrangler whoami`).
+Cloudflare Workers Builds is connected to this repo:
+
+- **Push to `main`**: runs `npm test`, then `npm run deploy` (applies new migrations to `snowdoku-reports`, then `wrangler deploy`).
+- **Any other branch or pull request**: runs `npm test`, then `npm run preview`, which uploads a *preview version* of the Worker with the `preview` environment. It is never deployed to `reports.lyonslabs.net`, and it is bound to its own database, `snowdoku-reports-preview`, so previews never touch real reports. Cloudflare comments the preview URL on the pull request (also `https://<branch>-snowdoku-reports.isaac-6bd.workers.dev`).
+
+The preview database is shared by every branch and is disposable; clear it with `npx wrangler d1 execute snowdoku-reports-preview --remote --command "DELETE FROM reports"`.
+
+By hand (signed in with `npx wrangler login`; Wrangler isn't installed globally):
 
 ```sh
-npx wrangler d1 migrations apply snowdoku-reports --remote   # after adding a migration
-npx wrangler deploy
+npm run deploy    # production
+npm run preview   # a preview version of the current checkout
 ```
 
 The custom domain `reports.lyonslabs.net` is set in `wrangler.jsonc`, and `deploy` keeps it attached.
 
-When the report fields change, the app bumps `SolveReport.schema`. Add the new number to `SCHEMAS` in `src/validate.ts`, and a migration if the new fields need columns. Reports with a schema the Worker doesn't know come back rejected as `unsupported schema`.
+When the report fields change, the app bumps `SolveReport.schema`. Add the new number to `SCHEMAS` in `src/validate.ts`, and a migration if the new fields need columns. Deploy that before shipping the app: reports with a schema the Worker doesn't know come back rejected as `unsupported schema`, and the app drops them.
 
 ## Export
 

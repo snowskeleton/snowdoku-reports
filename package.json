@@ -4,11 +4,12 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "deploy": "wrangler d1 migrations apply snowdoku-reports --remote && wrangler deploy",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "migrate": "wrangler d1 migrations apply snowdoku-reports --remote",
-    "export": "./scripts/export.sh"
+    "export": "./scripts/export.sh",
+    "preview": "wrangler d1 migrations apply snowdoku-reports-preview --env preview --remote && wrangler versions upload --env preview"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.10.3",
