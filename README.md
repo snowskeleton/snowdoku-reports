@@ -31,6 +31,8 @@ Players turn uploads off with the same switch as usage metrics (Settings → Ana
 
 `GET /v1/health` returns `{"ok":true}`.
 
+`GET /privacy` is the app's privacy policy as a web page, the App Store's privacy policy link. The text is the app's own `App/Resources/PrivacyPolicy.md`, copied into `src/privacy-policy.ts` by `node scripts/sync-privacy.mjs`. Run that whenever the app's policy changes, then commit and deploy.
+
 ## Develop
 
 ```sh

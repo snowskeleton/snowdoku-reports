@@ -1,6 +1,7 @@
 // Collects Snowdoku solve reports into D1. It stores the reports and nothing about who sent them:
 // no IP addresses, no headers, no receive times. Analysis happens offline on exports.
 
+import { privacyPage } from "./privacy";
 import { Invalid, LIMITS, reportId, toRow, type Row } from "./validate";
 
 export interface Env {
@@ -127,6 +128,10 @@ export default {
     if (pathname === "/v1/health") {
       if (request.method !== "GET" && request.method !== "HEAD") return error(405, "method not allowed");
       return json({ ok: true });
+    }
+    if (pathname === "/privacy" || pathname === "/privacy/") {
+      if (request.method !== "GET" && request.method !== "HEAD") return error(405, "method not allowed");
+      return privacyPage();
     }
     if (pathname === "/v1/reports") {
       if (request.method !== "POST") return error(405, "method not allowed");
