@@ -7,7 +7,9 @@ A Cloudflare Worker that collects Snowdoku's solve reports into a D1 database. E
 
 ## What it stores
 
-One row per report, keyed by the game's UUID, so a report sent twice is stored once. The columns are the report's own fields: schema, app version, platform (iOS or macOS), the UTC day it was finished (no time of day), kind (random, daily, practice, drill), the puzzle, a drill's starting position, difficulty, hardest technique, drill technique, solver level, seconds, mistakes, hints used, and the moves as a JSON array (`technique`, `seconds`, `at`, `mistakes`, `hintLevel`, `applied`). See `migrations/0001_reports.sql`.
+One row per report, keyed by the game's UUID, so a report sent twice is stored once. The columns are the report's own fields: schema, app version, platform (iOS or macOS), the UTC day it was finished (no time of day), kind (random, daily, practice, drill), the puzzle, a drill's starting position, difficulty, hardest technique, drill technique, solver level, seconds, mistakes, hints used, the moves as a JSON array (`technique`, `seconds`, `at`, `mistakes`, `hintLevel`, `applied`), and the player's optional 1–5 star rating (schema 3; NULL when none). See `migrations/`.
+
+The player can rate a puzzle after its report went out, so the app sends the report again with the rating. A resend of a stored report changes only its rating: it sets or changes it, and a resend without one leaves it. A rating that isn't a whole number from 1 to 5 is dropped (stored as NULL); the report itself is still kept.
 
 It does **not** store IP addresses, request headers, user agents or the time a report arrived. Reports carry no install or device identifier. Fields the Worker doesn't know about are dropped before storing. Request logs (Logpush) are off. The rate limiter counts requests per connecting address at Cloudflare's edge over one minute; the Worker never stores or logs that address.
 
@@ -18,16 +20,16 @@ Players turn uploads off with the same switch as usage metrics (Settings → Ana
 `POST /v1/reports`
 
 - Headers: `Content-Encoding: gzip`, `X-Snowdoku-Client: snowdoku-app-v1`. The header value ships in the app, so it isn't a secret. It just keeps casual scanners out. Without it the Worker answers 403.
-- Body: a JSON array of `SolveReport`s (schema 2), gzipped. Plain JSON also works.
+- Body: a JSON array of `SolveReport`s (schema 2 or 3), gzipped. Plain JSON also works.
 - Limits: 100 reports per request, 256 KB as sent, 2 MB unzipped, 100 moves per report, 30 requests a minute per client. Over a limit: 413 or 429.
 - Each report is checked on its own. A bad one is rejected and the rest are still stored. Only a body that isn't a JSON array fails the whole request (400).
 - Response:
 
   ```json
-  { "accepted": ["…ids stored now or before…"], "stored": [], "duplicate": [], "rejected": [{ "id": "…", "error": "bad puzzle" }] }
+  { "accepted": ["…ids stored now or before…"], "stored": [], "duplicate": [], "rated": [], "rejected": [{ "id": "…", "error": "bad puzzle" }] }
   ```
 
-  The app removes `accepted` ids from its queue, and also the ids in `rejected`, since sending a malformed report again won't fix it. Ids come back lowercased.
+  The app removes `accepted` ids from its queue, and also the ids in `rejected`, since sending a malformed report again won't fix it. Ids come back lowercased. `rated` lists the duplicates whose rating this request set or changed.
 
 `GET /v1/health` returns `{"ok":true}`.
 

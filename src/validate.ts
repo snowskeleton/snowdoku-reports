@@ -1,4 +1,4 @@
-// Checks one SolveReport (schema 2, from the Snowdoku app's App/Statistics/SolveReport.swift) and
+// Checks one SolveReport (schema 2 or 3, from the Snowdoku app's App/Statistics/SolveReport.swift) and
 // turns it into a database row. Unknown fields are dropped, never stored.
 
 export const LIMITS = {
@@ -14,7 +14,7 @@ export const LIMITS = {
   identifier: 48,
 };
 
-export const SCHEMAS = [2];
+export const SCHEMAS = [2, 3];
 const KINDS = ["random", "daily", "practice", "drill"];
 const PLATFORMS = ["iOS", "macOS"];
 const LEVELS = [
@@ -62,6 +62,7 @@ export interface Row {
   hints_used: number;
   move_count: number;
   moves: string;
+  rating: number | null;
 }
 
 export class Invalid extends Error {}
@@ -112,6 +113,12 @@ function move(v: unknown): Move {
   return m;
 }
 
+/** Schema 3's optional 1–5 star rating. Anything else (a fraction, 0, 6, a string) is dropped
+ *  rather than rejecting the whole report: the solve is worth keeping without it. */
+function rating(v: unknown): number | null {
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 5 ? v : null;
+}
+
 /** The report's id, if it has a usable one, so a rejection can name it. */
 export function reportId(v: unknown): string | null {
   return isObject(v) && typeof v.id === "string" && UUID.test(v.id) ? v.id : null;
@@ -143,5 +150,6 @@ export function toRow(v: unknown): Row {
     hints_used: int(v, "hintsUsed", 0, MAX_COUNT),
     move_count: moves.length,
     moves: JSON.stringify(moves),
+    rating: schema >= 3 ? rating(v.rating) : null,
   };
 }

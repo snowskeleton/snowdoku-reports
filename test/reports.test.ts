@@ -74,6 +74,7 @@ describe("POST /v1/reports", () => {
     const out = await res.json<{ accepted: string[]; stored: string[]; duplicate: string[] }>();
     expect(out.stored).toEqual([]);
     expect(out.duplicate).toEqual([a.id.toLowerCase()]);
+    expect((out as { rated?: string[] }).rated).toEqual([]);
     expect(out.accepted).toEqual([a.id.toLowerCase()]);
     expect(await count()).toBe(1);
   });
@@ -96,6 +97,63 @@ describe("POST /v1/reports", () => {
       { id: future.id, error: "unsupported schema" },
     ]);
     expect(await count()).toBe(1);
+  });
+
+  describe("ratings (schema 3)", () => {
+    const rating = async (id: string) =>
+      (await env.DB.prepare("SELECT rating FROM reports WHERE id = ?").bind(id.toLowerCase()).first<{ rating: number | null }>())!.rating;
+
+    it("stores a 1–5 rating, and none for older clients", async () => {
+      const rated = report({ schema: 3, rating: 4 }), unrated = report({ schema: 3 }), old = report();
+      const out = await (await post([rated, unrated, old])).json<{ stored: string[] }>();
+      expect(out.stored).toHaveLength(3);
+      expect(await rating(rated.id)).toBe(4);
+      expect(await rating(unrated.id)).toBeNull();
+      expect(await rating(old.id)).toBeNull();
+    });
+
+    it("drops a bad rating but keeps the report", async () => {
+      const bad = [0, 6, 3.5, -1, "5", true, null].map((r) => report({ schema: 3, rating: r }));
+      const out = await (await post(bad)).json<{ stored: string[]; rejected: unknown[] }>();
+      expect(out.stored).toHaveLength(bad.length);
+      expect(out.rejected).toEqual([]);
+      for (const r of bad) expect(await rating(r.id)).toBeNull();
+    });
+
+    it("ignores a rating on a schema 2 report", async () => {
+      const r = report({ rating: 5 });
+      await post([r]);
+      expect(await rating(r.id)).toBeNull();
+    });
+
+    it("fills in a rating sent after the report, without touching the rest", async () => {
+      const first = report({ schema: 3 });
+      await post([first]);
+      const again = { ...first, rating: 2, seconds: 1, mistakes: 99 };
+      const out = await (await post([again])).json<{ accepted: string[]; stored: string[]; duplicate: string[]; rated: string[] }>();
+      const id = first.id.toLowerCase();
+      expect(out).toMatchObject({ accepted: [id], stored: [], duplicate: [id], rated: [id] });
+      const row = await env.DB.prepare("SELECT rating, seconds, mistakes FROM reports WHERE id = ?").bind(id).first();
+      expect(row).toEqual({ rating: 2, seconds: 412.5, mistakes: 1 });
+      expect(await count()).toBe(1);
+    });
+
+    it("lets the player change a rating, and never clears one", async () => {
+      const r = report({ schema: 3, rating: 2 });
+      await post([r]);
+      await post([{ ...r, rating: 5 }]);
+      expect(await rating(r.id)).toBe(5);
+      const out = await (await post([{ ...r, rating: undefined }])).json<{ rated: string[]; duplicate: string[] }>();
+      expect(out.rated).toEqual([]);
+      expect(out.duplicate).toEqual([r.id.toLowerCase()]);
+      expect(await rating(r.id)).toBe(5);
+    });
+
+    it("the column itself refuses out-of-range values", async () => {
+      const r = report({ schema: 3 });
+      await post([r]);
+      await expect(env.DB.prepare("UPDATE reports SET rating = 9 WHERE id = ?").bind(r.id.toLowerCase()).run()).rejects.toThrow();
+    });
   });
 
   it("rejects too many moves", async () => {

@@ -60,10 +60,14 @@ async function body(request: Request): Promise<string> {
   return new TextDecoder().decode(bytes);
 }
 
-const INSERT = `INSERT OR IGNORE INTO reports
+// A report already stored keeps its row; the only thing a resend may change is the rating, which the
+// player can give (or change) after the report first went out. A resend without one never clears it.
+const INSERT = `INSERT INTO reports
   (id, schema, app_version, platform, day, kind, puzzle, start, difficulty, hardest, drill_technique,
-   solver_level, seconds, mistakes, hints_used, move_count, moves)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+   solver_level, seconds, mistakes, hints_used, move_count, moves, rating)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT (id) DO UPDATE SET rating = excluded.rating
+  WHERE excluded.rating IS NOT NULL AND excluded.rating IS NOT reports.rating`;
 
 async function postReports(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   if (request.headers.get(CLIENT_HEADER) !== env.CLIENT_TOKEN) return error(403, "unknown client");
@@ -106,20 +110,34 @@ async function postReports(request: Request, env: Env, ctx: ExecutionContext): P
   }
 
   const stored: string[] = [];
+  // Already stored; `rated` are those whose rating this request set or changed.
   const duplicate: string[] = [];
+  const rated: string[] = [];
   if (rows.length) {
+    // An insert and an upsert's update both count one change, so tell them apart by whether the row
+    // was there before.
+    const existing = await env.DB.prepare(`SELECT id FROM reports WHERE id IN (${rows.map(() => "?").join(", ")})`)
+      .bind(...rows.map((r) => r.id)).all<{ id: string }>();
+    const before = new Set(existing.results.map((r) => r.id));
     const statement = env.DB.prepare(INSERT);
     const results = await env.DB.batch(
       rows.map((r) =>
         statement.bind(r.id, r.schema, r.app_version, r.platform, r.day, r.kind, r.puzzle, r.start, r.difficulty,
                        r.hardest, r.drill_technique, r.solver_level, r.seconds, r.mistakes, r.hints_used,
-                       r.move_count, r.moves),
+                       r.move_count, r.moves, r.rating),
       ),
     );
-    results.forEach((res, i) => (res.meta.changes > 0 ? stored : duplicate).push(rows[i].id));
+    results.forEach((res, i) => {
+      const id = rows[i].id;
+      if (!before.has(id)) stored.push(id);
+      else {
+        duplicate.push(id);
+        if (res.meta.changes > 0) rated.push(id);
+      }
+    });
   }
   // `accepted` is everything the app may drop from its queue: stored now or before.
-  return json({ accepted: [...stored, ...duplicate], stored, duplicate, rejected });
+  return json({ accepted: [...stored, ...duplicate], stored, duplicate, rated, rejected });
 }
 
 export default {
