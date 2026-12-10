@@ -46,6 +46,8 @@ npx wrangler dev    # local server with a local D1
 
 ## Deploy
 
+**Migrations run themselves.** Wrangler runs `scripts/sync-migrations.mjs` before every build (the `build` command in `wrangler.jsonc`: deploy, preview and dev), which bundles `migrations/*.sql` into the Worker (`src/migrations.ts`). Before it touches the database, the Worker applies any bundled migration the database hasn't had (`src/migrate.ts`, once per isolate), recording it in `d1_migrations` as `wrangler d1 migrations apply` does. So code and the schema it needs always ship together, whatever runs the deploy: Workers Builds, `wrangler deploy` by hand, or a preview (whose database now migrates too). On 2026-12-10 a Workers Builds deploy ran only `wrangler deploy`, leaving production on new code without its migration; this is why. A migration is applied in one transaction with its `d1_migrations` row, so it must be valid SQLite in a transaction, and its statements are split on semicolons (no semicolons inside strings or triggers). A failed migration answers `503 database not ready`, which the app retries later.
+
 Cloudflare Workers Builds is connected to this repo. Its settings (Worker → Settings → Build) should be:
 
 | Setting | Value |
@@ -57,7 +59,7 @@ Cloudflare Workers Builds is connected to this repo. Its settings (Worker → Se
 - **Push to `main`**: tests, then deploys to `reports.lyonslabs.net`.
 - **Any other branch or pull request**: tests, then a *Preview* named after the branch (`https://<branch>-snowdoku-reports.isaac-6bd.workers.dev`; Cloudflare comments it on the pull request). Previews use the `previews` block in `wrangler.jsonc`: their own database, `snowdoku-reports-preview`, and their own rate-limit counter, so they never touch real reports or production traffic.
 
-The preview database is shared by every branch and is disposable. `wrangler preview` doesn't apply migrations, so after adding one, run it on the preview database too: `npx wrangler d1 execute snowdoku-reports-preview --remote --file migrations/<new file>.sql`. Clear it with `npx wrangler d1 execute snowdoku-reports-preview --remote --command "DELETE FROM reports"`. Delete a branch's preview with `npx wrangler preview delete --name <branch>`.
+The preview database is shared by every branch and is disposable; previews migrate it themselves, like production. Clear it with `npx wrangler d1 execute snowdoku-reports-preview --remote --command "DELETE FROM reports"`. Delete a branch's preview with `npx wrangler preview delete --name <branch>`.
 
 By hand (signed in with `npx wrangler login`; Wrangler isn't installed globally):
 

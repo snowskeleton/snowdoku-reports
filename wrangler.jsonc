@@ -3,6 +3,9 @@
   "name": "snowdoku-reports",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
+  // Bundles migrations/*.sql into the Worker before every deploy, preview and dev build; the Worker
+  // applies any the database hasn't had (src/migrate.ts). Deploys can't skip a migration this way.
+  "build": { "command": "node scripts/sync-migrations.mjs", "watch_dir": "migrations" },
   "observability": { "enabled": true },
   // No request logs: they would hold IP addresses.
   "logpush": false,
