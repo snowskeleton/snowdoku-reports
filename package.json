@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "predeploy": "node scripts/require-production-branch.mjs",
     "deploy": "wrangler d1 migrations apply snowdoku-reports --remote && wrangler deploy",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
