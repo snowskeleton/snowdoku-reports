@@ -46,26 +46,26 @@ npx wrangler dev    # local server with a local D1
 
 ## Deploy
 
-**Migrations run themselves.** Wrangler runs `scripts/sync-migrations.mjs` before every build (the `build` command in `wrangler.jsonc`: deploy, preview and dev), which bundles `migrations/*.sql` into the Worker (`src/migrations.ts`). Before it touches the database, the Worker applies any bundled migration the database hasn't had (`src/migrate.ts`, once per isolate), recording it in `d1_migrations` as `wrangler d1 migrations apply` does. So code and the schema it needs always ship together, whatever runs the deploy: Workers Builds, `wrangler deploy` by hand, or a preview (whose database now migrates too). On 2026-12-10 a Workers Builds deploy ran only `wrangler deploy`, leaving production on new code without its migration; this is why. A migration is applied in one transaction with its `d1_migrations` row, so it must be valid SQLite in a transaction, and its statements are split on semicolons (no semicolons inside strings or triggers). A failed migration answers `503 database not ready`, which the app retries later.
-
-Cloudflare Workers Builds is connected to this repo. Its settings (Worker → Settings → Build) should be:
+Cloudflare Workers Builds is connected to this repo. Its settings (Worker → Settings → Build) must be:
 
 | Setting | Value |
 |---|---|
 | Build command | `npm test` |
-| Deploy command | `npm run deploy` (applies new migrations to `snowdoku-reports`, then `wrangler deploy`) |
-| Non-production branch deploy command | `npx wrangler preview` (or `npm run preview`) |
+| Deploy command | `npm run deploy` |
+| Non-production branch deploy command | `npm run preview` |
 
-- **Push to `main`**: tests, then deploys to `reports.lyonslabs.net`.
-- **Any other branch or pull request**: tests, then a *Preview* named after the branch (`https://<branch>-snowdoku-reports.isaac-6bd.workers.dev`; Cloudflare comments it on the pull request). Previews use the `previews` block in `wrangler.jsonc`: their own database, `snowdoku-reports-preview`, and their own rate-limit counter, so they never touch real reports or production traffic.
+- **Push to `main`**: tests, then `npm run deploy`: applies pending migrations to `snowdoku-reports`, then deploys to `reports.lyonslabs.net`.
+- **Any other branch or pull request**: tests, then `npm run preview`: applies pending migrations to `snowdoku-reports-preview`, then publishes a *Preview* named after the branch (`https://<branch>-snowdoku-reports.isaac-6bd.workers.dev`; Cloudflare comments it on the pull request). Previews use the `previews` block in `wrangler.jsonc`: their own database and their own rate-limit counter, so they never touch real reports or production traffic.
 
-The preview database is shared by every branch and is disposable; previews migrate it themselves, like production. Clear it with `npx wrangler d1 execute snowdoku-reports-preview --remote --command "DELETE FROM reports"`. Delete a branch's preview with `npx wrangler preview delete --name <branch>`.
+**Migrations run before the code goes live, and only at deploy time.** Both scripts chain `wrangler d1 migrations apply … && wrangler …`, so a failed migration fails the deploy and the old code stays live. The Worker itself never changes the schema. On 2026-12-10 the dashboard's deploy command was a bare `wrangler deploy`, which put schema-3 code live without `0002_rating.sql`. To keep that from happening again, Wrangler's `build` command (`scripts/require-migrating-deploy.mjs`, run before every build) fails any Workers Builds deploy that wasn't started by `npm run deploy` or `npm run preview`. If a deploy fails with "Refusing to build", fix the deploy commands above. Outside Workers Builds it does nothing, so a bare `npx wrangler deploy` by hand still skips migrations: deploy with `npm run deploy`.
+
+`npm run preview` finds the preview database through `preview_database_id` on the `DB` binding (`wrangler d1 migrations apply DB --remote --preview`). That database is shared by every branch and is disposable. A migration on a branch is applied to it as soon as that branch deploys, so keep migrations append-only: never edit one that has run. Clear the reports with `npx wrangler d1 execute snowdoku-reports-preview --remote --command "DELETE FROM reports"`. Delete a branch's preview with `npx wrangler preview delete --name <branch>`.
 
 By hand (signed in with `npx wrangler login`; Wrangler isn't installed globally):
 
 ```sh
-npm run deploy    # production
-npm run preview   # a Preview named after the current branch
+npm run deploy    # production: migrate snowdoku-reports, then deploy
+npm run preview   # migrate snowdoku-reports-preview, then a Preview named after the current branch
 ```
 
 The custom domain `reports.lyonslabs.net` is set in `wrangler.jsonc`, and `deploy` keeps it attached.

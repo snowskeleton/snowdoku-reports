@@ -3,9 +3,9 @@
   "name": "snowdoku-reports",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
-  // Bundles migrations/*.sql into the Worker before every deploy, preview and dev build; the Worker
-  // applies any the database hasn't had (src/migrate.ts). Deploys can't skip a migration this way.
-  "build": { "command": "node scripts/sync-migrations.mjs", "watch_dir": "migrations" },
+  // Fails a Workers Builds deploy that would skip `npm run deploy` / `npm run preview`, and so
+  // skip migrations (scripts/require-migrating-deploy.mjs). Does nothing outside Workers Builds.
+  "build": { "command": "node scripts/require-migrating-deploy.mjs" },
   "observability": { "enabled": true },
   // No request logs: they would hold IP addresses.
   "logpush": false,
@@ -16,6 +16,9 @@
       "binding": "DB",
       "database_name": "snowdoku-reports",
       "database_id": "0e619ec5-0106-460b-b8af-71e81c5caf6c",
+      // snowdoku-reports-preview, the previews' database, so `npm run preview` can migrate it
+      // with `wrangler d1 migrations apply DB --remote --preview`.
+      "preview_database_id": "b55586b3-3ee8-4fb3-9b55-19115e92582d",
       "migrations_dir": "migrations"
     }
   ],

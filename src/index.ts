@@ -1,7 +1,6 @@
 // Collects Snowdoku solve reports into D1. It stores the reports and nothing about who sent them:
 // no IP addresses, no headers, no receive times. Analysis happens offline on exports.
 
-import { migrate } from "./migrate";
 import { privacyPage } from "./privacy";
 import { Invalid, LIMITS, reportId, toRow, type Row } from "./validate";
 
@@ -154,13 +153,6 @@ export default {
     }
     if (pathname === "/v1/reports") {
       if (request.method !== "POST") return error(405, "method not allowed");
-      // The schema first: the code below expects every bundled migration to have run.
-      try {
-        await migrate(env.DB);
-      } catch (e) {
-        console.error("migration failed", e);
-        return error(503, "database not ready");
-      }
       return postReports(request, env, ctx);
     }
     return error(404, "not found");
