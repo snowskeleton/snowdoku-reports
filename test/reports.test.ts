@@ -1,51 +1,14 @@
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { CLIENT_HEADER } from "../src/index";
-
-const URL = "https://reports.test/v1/reports";
-const grid = "530070000600195000098000060800060003400803001700020006060000280000419005000080079";
-
-function report(overrides: Record<string, unknown> = {}) {
-  return {
-    schema: 2,
-    id: crypto.randomUUID().toUpperCase(),
-    appVersion: "0.4",
-    platform: "iOS",
-    day: "2026-12-06",
-    kind: "random",
-    puzzle: grid,
-    difficulty: 3,
-    hardest: "nakedPair",
-    seconds: 412.5,
-    mistakes: 1,
-    hintsUsed: 0,
-    moves: [
-      { technique: "hiddenSingleBox", seconds: 4.2, at: 4.2, mistakes: 0, applied: false },
-      { technique: "nakedPair", seconds: 30, at: 34.2, mistakes: 1, hintLevel: 1, applied: false, extra: "dropped" },
-    ],
-    solverLevel: "medium2",
-    ...overrides,
-  };
-}
-
-async function gzip(text: string): Promise<Uint8Array> {
-  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-async function post(body: unknown, { zip = true, token = env.CLIENT_TOKEN } = {}) {
-  const text = typeof body === "string" ? body : JSON.stringify(body);
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (token) headers[CLIENT_HEADER] = token;
-  if (zip) headers["Content-Encoding"] = "gzip";
-  return exports.default.fetch(new Request(URL, { method: "POST", headers, body: zip ? await gzip(text) : text }));
-}
+import { CLIENT_HEADER } from "../src/constants";
+import { grid, post, report, URL } from "./helpers";
 
 const count = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM reports").first<{ n: number }>())!.n;
 
 describe("POST /v1/reports", () => {
   beforeEach(async () => {
     await env.DB.exec("DELETE FROM reports");
+    await env.DB.exec("DELETE FROM rejections");
   });
 
   it("stores a gzipped batch, one row per report", async () => {
@@ -196,8 +159,10 @@ describe("POST /v1/reports", () => {
   });
 
   it("stores no request details", async () => {
-    const cols = await env.DB.prepare("SELECT name FROM pragma_table_info('reports')").all<{ name: string }>();
-    expect(cols.results.map((c) => c.name).filter((n) => /ip|header|agent|received|created/i.test(n))).toEqual([]);
+    for (const table of ["reports", "rejections"]) {
+      const cols = await env.DB.prepare(`SELECT name FROM pragma_table_info('${table}')`).all<{ name: string }>();
+      expect(cols.results.map((c) => c.name).filter((n) => /ip|header|agent|received|created|time/i.test(n))).toEqual([]);
+    }
   });
 });
 

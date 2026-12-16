@@ -10,6 +10,8 @@
     "typecheck": "tsc --noEmit",
     "migrate": "wrangler d1 migrations apply snowdoku-reports --remote",
     "export": "./scripts/export.sh",
+    "stats": "node scripts/stats.mjs",
+    "rejections": "node scripts/rejections.mjs",
     "preview": "wrangler d1 migrations apply DB --remote --preview && wrangler preview"
   },
   "devDependencies": {

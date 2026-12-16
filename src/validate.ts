@@ -1,4 +1,4 @@
-// Checks one SolveReport (schema 2 or 3, from the Snowdoku app's App/Statistics/SolveReport.swift) and
+// Checks one SolveReport (schema 2, 3 or 4, from the Snowdoku app's App/Statistics/SolveReport.swift) and
 // turns it into a database row. Unknown fields are dropped, never stored.
 
 export const LIMITS = {
@@ -14,7 +14,9 @@ export const LIMITS = {
   identifier: 48,
 };
 
-export const SCHEMAS = [2, 3];
+export const SCHEMAS = [2, 3, 4];
+/** Which build sent a report (schema 4). */
+export const CHANNELS = ["debug", "testflight", "app_store", "unknown"];
 const KINDS = ["random", "daily", "practice", "drill"];
 const PLATFORMS = ["iOS", "macOS"];
 const LEVELS = [
@@ -63,6 +65,7 @@ export interface Row {
   move_count: number;
   moves: string;
   rating: number | null;
+  channel: string | null;
 }
 
 export class Invalid extends Error {}
@@ -124,6 +127,32 @@ export function reportId(v: unknown): string | null {
   return isObject(v) && typeof v.id === "string" && UUID.test(v.id) ? v.id : null;
 }
 
+/** How much of a rejected report `rejections.sample` keeps. */
+export const SAMPLE_CHARS = 4000;
+
+/** What a rejection records about the report: its fields that are well formed (others are null, so
+ *  nothing odd gets stored in their columns) and the start of the report as sent. */
+export function rejectionInfo(v: unknown) {
+  const o = isObject(v) ? v : {};
+  const valid = (key: string, test: (x: unknown) => boolean) => (test(o[key]) ? o[key] : null);
+  const id = reportId(v);
+  let sample: string;
+  try {
+    sample = JSON.stringify(v) ?? String(v);
+  } catch {
+    sample = String(v);
+  }
+  return {
+    report_id: id?.toLowerCase() ?? null,
+    schema: valid("schema", (x) => typeof x === "number" && Number.isInteger(x) && Math.abs(x) < 1000) as number | null,
+    app_version: valid("appVersion", (x) => typeof x === "string" && VERSION.test(x)) as string | null,
+    platform: valid("platform", (x) => typeof x === "string" && PLATFORMS.includes(x)) as string | null,
+    channel: valid("channel", (x) => typeof x === "string" && CHANNELS.includes(x)) as string | null,
+    day: valid("day", (x) => typeof x === "string" && DAY.test(x)) as string | null,
+    sample: sample.slice(0, SAMPLE_CHARS),
+  };
+}
+
 export function toRow(v: unknown): Row {
   if (!isObject(v)) throw new Invalid("not an object");
   const schema = v.schema;
@@ -151,5 +180,7 @@ export function toRow(v: unknown): Row {
     move_count: moves.length,
     moves: JSON.stringify(moves),
     rating: schema >= 3 ? rating(v.rating) : null,
+    // Schema 4 says which build sent it; it may be missing, but a value must be a known one.
+    channel: schema >= 4 && v.channel !== undefined && v.channel !== null ? oneOf(v, "channel", CHANNELS) : null,
   };
 }

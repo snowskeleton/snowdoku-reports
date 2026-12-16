@@ -1,16 +1,20 @@
 // Collects Snowdoku solve reports into D1. It stores the reports and nothing about who sent them:
-// no IP addresses, no headers, no receive times. Analysis happens offline on exports.
+// no IP addresses, no headers, no receive times. Reports it turns away are kept too (`rejections`), so
+// a bad app build shows up. The developer reads both through the admin API (src/admin.ts).
 
+import { handleAdmin } from "./admin";
+import { CLIENT_HEADER, MAX_REJECTIONS } from "./constants";
 import { privacyPage } from "./privacy";
-import { Invalid, LIMITS, reportId, toRow, type Row } from "./validate";
+import { Invalid, LIMITS, rejectionInfo, reportId, toRow, type Row } from "./validate";
 
 export interface Env {
   DB: D1Database;
   LIMITER?: RateLimit;
   CLIENT_TOKEN: string;
+  /** Secret (`wrangler secret put ADMIN_TOKEN`) for the admin API; unset turns it off. */
+  ADMIN_TOKEN?: string;
 }
 
-export const CLIENT_HEADER = "X-Snowdoku-Client";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -64,10 +68,39 @@ async function body(request: Request): Promise<string> {
 // player can give (or change) after the report first went out. A resend without one never clears it.
 const INSERT = `INSERT INTO reports
   (id, schema, app_version, platform, day, kind, puzzle, start, difficulty, hardest, drill_technique,
-   solver_level, seconds, mistakes, hints_used, move_count, moves, rating)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+   solver_level, seconds, mistakes, hints_used, move_count, moves, rating, channel)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT (id) DO UPDATE SET rating = excluded.rating
   WHERE excluded.rating IS NOT NULL AND excluded.rating IS NOT reports.rating`;
+
+type Rejection = ReturnType<typeof rejectionInfo> & { error: string };
+
+const REJECT = `INSERT INTO rejections (key, report_id, error, schema, app_version, platform, channel, day, sample)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT (key) DO UPDATE SET count = count + 1`;
+const REJECT_AGAIN = `UPDATE rejections SET count = count + 1 WHERE key = ?`;
+
+/** Keeps what was turned away. Counts an error seen before; adds new ones while under the cap. */
+async function recordRejections(db: D1Database, list: Rejection[]) {
+  if (!list.length) return;
+  const { n } = (await db.prepare("SELECT COUNT(*) AS n FROM rejections").first<{ n: number }>())!;
+  const full = n + list.length > MAX_REJECTIONS;
+  const insert = db.prepare(full ? REJECT_AGAIN : REJECT);
+  await db.batch(
+    list.map((r) => {
+      const key = `${r.report_id ?? "request"}|${r.error}|${r.app_version ?? ""}`;
+      return full ? insert.bind(key)
+        : insert.bind(key, r.report_id, r.error, r.schema, r.app_version, r.platform, r.channel, r.day, r.sample);
+    }),
+  );
+}
+
+/** A request whose body couldn't be read as reports at all. */
+const requestRejection = (error: string, sample = ""): Rejection => ({
+  ...rejectionInfo(undefined),
+  sample: sample.slice(0, 4000),
+  error,
+});
 
 async function postReports(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   if (request.headers.get(CLIENT_HEADER) !== env.CLIENT_TOKEN) return error(403, "unknown client");
@@ -78,24 +111,30 @@ async function postReports(request: Request, env: Env, ctx: ExecutionContext): P
     if (!success) return error(429, "slow down");
   }
 
+  // Past the client check, so turned-away requests are worth recording: they came from the app.
+  const refuse = async (status: number, message: string, sample?: string) => {
+    await recordRejections(env.DB, [requestRejection(message, sample)]);
+    return error(status, message);
+  };
   let text: string;
   try {
     text = await body(request);
   } catch (e) {
-    if (e instanceof TooLarge) return error(413, "too large");
-    return error(400, "bad gzip");
+    if (e instanceof TooLarge) return refuse(413, "too large");
+    return refuse(400, "bad gzip");
   }
   let reports: unknown;
   try {
     reports = JSON.parse(text);
   } catch {
-    return error(400, "bad json");
+    return refuse(400, "bad json", text);
   }
-  if (!Array.isArray(reports)) return error(400, "expected an array of reports");
-  if (reports.length > LIMITS.batch) return error(413, `at most ${LIMITS.batch} reports per request`);
+  if (!Array.isArray(reports)) return refuse(400, "expected an array of reports", text);
+  if (reports.length > LIMITS.batch) return refuse(413, `at most ${LIMITS.batch} reports per request`);
 
   const rows: Row[] = [];
   const rejected: { id: string | null; error: string }[] = [];
+  const kept: Rejection[] = [];
   const seen = new Set<string>();
   for (const r of reports) {
     try {
@@ -106,6 +145,7 @@ async function postReports(request: Request, env: Env, ctx: ExecutionContext): P
     } catch (e) {
       if (!(e instanceof Invalid)) throw e;
       rejected.push({ id: reportId(r), error: e.message });
+      kept.push({ ...rejectionInfo(r), error: e.message });
     }
   }
 
@@ -124,7 +164,7 @@ async function postReports(request: Request, env: Env, ctx: ExecutionContext): P
       rows.map((r) =>
         statement.bind(r.id, r.schema, r.app_version, r.platform, r.day, r.kind, r.puzzle, r.start, r.difficulty,
                        r.hardest, r.drill_technique, r.solver_level, r.seconds, r.mistakes, r.hints_used,
-                       r.move_count, r.moves, r.rating),
+                       r.move_count, r.moves, r.rating, r.channel),
       ),
     );
     results.forEach((res, i) => {
@@ -136,6 +176,7 @@ async function postReports(request: Request, env: Env, ctx: ExecutionContext): P
       }
     });
   }
+  await recordRejections(env.DB, kept);
   // `accepted` is everything the app may drop from its queue: stored now or before.
   return json({ accepted: [...stored, ...duplicate], stored, duplicate, rated, rejected });
 }
@@ -155,6 +196,7 @@ export default {
       if (request.method !== "POST") return error(405, "method not allowed");
       return postReports(request, env, ctx);
     }
+    if (pathname.startsWith("/v1/admin/")) return handleAdmin(request, env, pathname);
     return error(404, "not found");
   },
 } satisfies ExportedHandler<Env>;
