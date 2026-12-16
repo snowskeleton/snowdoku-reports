@@ -30,6 +30,15 @@ describe("POST /v1/reports", () => {
     expect(drill).toEqual({ kind: "drill", start: grid, drill_technique: "xWing", solver_level: null });
   });
 
+  it("takes dots for empty cells, as the app sends them, and stores 0s", async () => {
+    const dots = grid.replaceAll("0", ".");
+    const r = report({ puzzle: dots, kind: "drill", start: dots, drillTechnique: "xWing" });
+    const out = await (await post([r])).json<{ stored: string[]; rejected: unknown[] }>();
+    expect(out.rejected).toEqual([]);
+    const row = await env.DB.prepare("SELECT puzzle, start FROM reports WHERE id = ?").bind(r.id.toLowerCase()).first();
+    expect(row).toEqual({ puzzle: grid, start: grid });
+  });
+
   it("counts a duplicate once and still acknowledges it", async () => {
     const a = report();
     await post([a]);

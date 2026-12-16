@@ -13,7 +13,7 @@ Reports the Worker turns away go to a `rejections` table: the error, the report'
 
 The player can rate a puzzle after its report went out, so the app sends the report again with the rating. A resend of a stored report changes only its rating: it sets or changes it, and a resend without one leaves it. A rating that isn't a whole number from 1 to 5 is dropped (stored as NULL); the report itself is still kept.
 
-Neither table stores IP addresses, request headers, user agents or the time a report arrived. Reports carry no install or device identifier. Fields the Worker doesn't know about are dropped before storing. Request logs (Logpush) are off. The rate limiter counts requests per connecting address at Cloudflare's edge over one minute; the Worker never stores or logs that address.
+Neither table stores IP addresses, request headers, user agents or the time a report arrived. Reports carry no install or device identifier. Fields the Worker doesn't know about are dropped before storing. Puzzles and drill starts may use `.` or `0` for an empty cell (the app sends dots); they're stored with `0`s. Request logs (Logpush) are off. The rate limiter counts requests per connecting address at Cloudflare's edge over one minute; the Worker never stores or logs that address.
 
 Players turn uploads off with the same switch as usage metrics (Settings → Analytics in the app).
 

@@ -29,7 +29,10 @@ const LEVELS = [
   "impossible",
 ];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const GRID = /^[0-9]{81}$/;
+// 81 cells, 0 or "." for an empty one. The app's `Grid.string` writes ".", so every report up to app
+// 0.1 used dots; they're stored as 0s, the one format exports have.
+const GRID = /^[0-9.]{81}$/;
+const grid = (s: string) => s.replaceAll(".", "0");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 // Technique raw values are camelCase identifiers; the list grows with the engine, so only the shape is checked.
 const TECHNIQUE = new RegExp(`^[A-Za-z][A-Za-z0-9]{0,${LIMITS.identifier - 1}}$`);
@@ -168,8 +171,8 @@ export function toRow(v: unknown): Row {
     platform: oneOf(v, "platform", PLATFORMS),
     day: str(v, "day", DAY),
     kind: oneOf(v, "kind", KINDS),
-    puzzle: str(v, "puzzle", GRID),
-    start: optStr(v, "start", GRID),
+    puzzle: grid(str(v, "puzzle", GRID)),
+    start: (() => { const s = optStr(v, "start", GRID); return s === null ? null : grid(s); })(),
     difficulty: int(v, "difficulty", 1, 7),
     hardest: str(v, "hardest", TECHNIQUE),
     drill_technique: optStr(v, "drillTechnique", TECHNIQUE),
