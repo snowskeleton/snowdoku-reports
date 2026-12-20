@@ -7,8 +7,9 @@
 //   POST /v1/gifts/<code>/redeem                the app takes the gift: its last day (or null), counted
 //   GET  /v1/gifts/<code>                       the app checks it again later, uncounted
 //
-// Both answer 404 for a code that never existed and 410 for one that expired or was revoked. Like the
-// reports, nothing about who asked is stored.
+// Both answer 404 for a code that never existed and 410 for one that expired or was revoked. A gift
+// may cap its redeems (`max_redeems`): past the cap, a redeem answers 410 "used up", while re-checks
+// by those who already have it go on working. Like the reports, nothing about who asked is stored.
 
 import { CLIENT_HEADER } from "./constants";
 
@@ -43,15 +44,20 @@ export interface GiftRow {
   expires: string | null;
   revoked: number;
   redeemed: number;
+  max_redeems: number | null;
 }
 
 export const today = () => new Date().toISOString().slice(0, 10);
 
-/** Why a gift doesn't work, or null when it does. */
-export function problem(g: GiftRow | null, day = today()): "unknown" | "revoked" | "expired" | null {
+export type Problem = "unknown" | "revoked" | "expired" | "used up";
+
+/** Why a gift doesn't work, or null when it does. `redeeming`: for someone new taking it, so a gift
+ *  whose redeems are used up counts too. */
+export function problem(g: GiftRow | null, { day = today(), redeeming = false } = {}): Problem | null {
   if (!g) return "unknown";
   if (g.revoked) return "revoked";
   if (g.expires !== null && g.expires < day) return "expired";
+  if (redeeming && g.max_redeems !== null && g.redeemed >= g.max_redeems) return "used up";
   return null;
 }
 
@@ -78,9 +84,15 @@ export async function handleGift(request: Request, env: GiftEnv, pathname: strin
   }
   const code = m[1].toLowerCase();
   const gift = CODE.test(code) ? await find(env.DB, code) : null;
-  const why = problem(gift);
+  const why = problem(gift, { redeeming: redeem });
   if (why) return json({ error: why }, why === "unknown" ? 404 : 410);
-  if (redeem) await env.DB.prepare("UPDATE gifts SET redeemed = redeemed + 1 WHERE code = ?").bind(code).run();
+  if (redeem) {
+    // Counted and capped in one statement, so two redeems at once can't both take the last one.
+    const res = await env.DB.prepare(
+      "UPDATE gifts SET redeemed = redeemed + 1 WHERE code = ? AND (max_redeems IS NULL OR redeemed < max_redeems)",
+    ).bind(code).run();
+    if (!res.meta.changes) return json({ error: "used up" }, 410);
+  }
   return json({ code, expires: gift!.expires });
 }
 
@@ -94,10 +106,12 @@ const longDay = (day: string) =>
 export async function giftPage(env: GiftEnv, code: string): Promise<Response> {
   code = code.toLowerCase();
   const gift = CODE.test(code) ? await find(env.DB, code) : null;
-  const why = problem(gift);
+  const why = problem(gift, { redeeming: true });
   const lead = why === null
     ? gift!.expires === null ? "Snowdoku without ads, for good." : `Snowdoku without ads, until ${longDay(gift!.expires)}.`
-    : why === "unknown" ? "This gift link doesn't work." : `This gift has ${why === "expired" ? "expired" : "ended"}.`;
+    : why === "unknown" ? "This gift link doesn't work."
+    : why === "used up" ? "This gift has been used up."
+    : `This gift has ${why === "expired" ? "expired" : "ended"}.`;
   const open = why === null
     ? `<a class="button" href="snowdoku://gift/${escape(code)}">Open in Snowdoku</a>\n<p class="small">No Snowdoku yet? Get it first, then come back and open this link again.</p>`
     : "";
@@ -151,16 +165,18 @@ const toGift = (g: GiftRow, origin: string) => ({
   expires: g.expires,
   revoked: g.revoked === 1,
   redeemed: g.redeemed,
+  maxRedeems: g.max_redeems,
 });
 
-/** `GET /v1/admin/gifts`: every gift, newest first. `POST`: a new one, from `{ expires?: day | null, note?: string }`. */
+/** `GET /v1/admin/gifts`: every gift, newest first. `POST`: a new one, from
+ *  `{ expires?: day | null, note?: string, maxRedeems?: number | null }`. */
 export async function adminGifts(request: Request, env: GiftEnv, origin: string): Promise<Response> {
   if (request.method === "GET" || request.method === "HEAD") {
     const rows = await env.DB.prepare("SELECT * FROM gifts ORDER BY created DESC, code").all<GiftRow>();
     return json({ gifts: rows.results.map((g) => toGift(g, origin)) });
   }
   if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
-  let input: { expires?: unknown; note?: unknown };
+  let input: { expires?: unknown; note?: unknown; maxRedeems?: unknown };
   try {
     input = (await request.json()) ?? {};
   } catch {
@@ -173,9 +189,13 @@ export async function adminGifts(request: Request, env: GiftEnv, origin: string)
   if (expires !== null && expires < today()) return json({ error: "expires is in the past" }, 400);
   const note = input.note ?? null;
   if (note !== null && (typeof note !== "string" || note.length > 200)) return json({ error: "note is up to 200 characters" }, 400);
-  const row: GiftRow = { code: newCode(), note: note?.trim() || null, created: today(), expires, revoked: 0, redeemed: 0 };
-  await env.DB.prepare("INSERT INTO gifts (code, note, created, expires) VALUES (?, ?, ?, ?)")
-    .bind(row.code, row.note, row.created, row.expires).run();
+  const max = input.maxRedeems ?? null;
+  if (max !== null && (typeof max !== "number" || !Number.isInteger(max) || max < 1 || max > 100_000))
+    return json({ error: "maxRedeems is a whole number from 1 to 100000, or null" }, 400);
+  const row: GiftRow = { code: newCode(), note: note?.trim() || null, created: today(), expires, revoked: 0, redeemed: 0,
+                         max_redeems: max };
+  await env.DB.prepare("INSERT INTO gifts (code, note, created, expires, max_redeems) VALUES (?, ?, ?, ?, ?)")
+    .bind(row.code, row.note, row.created, row.expires, row.max_redeems).run();
   return json(toGift(row, origin), 201);
 }
 

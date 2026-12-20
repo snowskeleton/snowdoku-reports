@@ -5,7 +5,10 @@ import { CODE, newCode, problem } from "../src/gifts";
 
 const BASE = "https://reports.test";
 
-interface Gift { code: string; url: string; note: string | null; created: string; expires: string | null; revoked: boolean; redeemed: number }
+interface Gift {
+  code: string; url: string; note: string | null; created: string; expires: string | null; revoked: boolean; redeemed: number;
+  maxRedeems: number | null;
+}
 
 const fetch = (path: string, init: RequestInit = {}) => exports.default.fetch(new Request(`${BASE}${path}`, init));
 
@@ -39,11 +42,15 @@ describe("codes", () => {
   });
 
   it("expire after their last day", () => {
-    const g = { code: "x", note: null, created: "2026-12-01", expires: "2026-12-20", revoked: 0, redeemed: 0 };
-    expect(problem(g, "2026-12-20")).toBeNull();
-    expect(problem(g, "2026-12-21")).toBe("expired");
-    expect(problem({ ...g, expires: null }, "2099-01-01")).toBeNull();
-    expect(problem({ ...g, revoked: 1 }, "2026-12-01")).toBe("revoked");
+    const g = { code: "x", note: null, created: "2026-12-01", expires: "2026-12-20", revoked: 0, redeemed: 0, max_redeems: null };
+    expect(problem(g, { day: "2026-12-20" })).toBeNull();
+    expect(problem(g, { day: "2026-12-21" })).toBe("expired");
+    expect(problem({ ...g, expires: null }, { day: "2099-01-01" })).toBeNull();
+    expect(problem({ ...g, revoked: 1 }, { day: "2026-12-01" })).toBe("revoked");
+    const full = { ...g, expires: null, redeemed: 2, max_redeems: 2 };
+    expect(problem(full)).toBeNull();
+    expect(problem(full, { redeeming: true })).toBe("used up");
+    expect(problem({ ...full, redeemed: 1 }, { redeeming: true })).toBeNull();
     expect(problem(null)).toBe("unknown");
   });
 });
@@ -51,7 +58,7 @@ describe("codes", () => {
 describe("admin", () => {
   it("makes forever and expiring gifts, and lists them", async () => {
     const forever = await create({ note: "  Mom " });
-    expect(forever).toMatchObject({ note: "Mom", expires: null, revoked: false, redeemed: 0 });
+    expect(forever).toMatchObject({ note: "Mom", expires: null, revoked: false, redeemed: 0, maxRedeems: null });
     expect(forever.url).toBe(`${BASE}/gift/${forever.code}`);
     const until = await create({ expires: day(30) });
     expect(until).toMatchObject({ note: null, expires: day(30) });
@@ -60,7 +67,9 @@ describe("admin", () => {
   });
 
   it("refuses bad input", async () => {
-    for (const body of [{ expires: "soon" }, { expires: day(-1) }, { expires: 5 }, { note: "x".repeat(201) }, [1]]) {
+    const bad = [{ expires: "soon" }, { expires: day(-1) }, { expires: 5 }, { note: "x".repeat(201) }, [1],
+                 { maxRedeems: 0 }, { maxRedeems: 1.5 }, { maxRedeems: "3" }, { maxRedeems: 100_001 }];
+    for (const body of bad) {
       expect((await admin("/gifts", "POST", body)).status).toBe(400);
     }
   });
@@ -101,6 +110,23 @@ describe("the app", () => {
     const old = newCode();
     await env.DB.prepare("INSERT INTO gifts (code, created, expires) VALUES (?, '2026-01-01', '2026-01-31')").bind(old).run();
     expect(await (await app(old)).json()).toEqual({ error: "expired" });
+  });
+
+  it("stops new redeems at the cap, but never re-checks", async () => {
+    const g = await create({ maxRedeems: 2 });
+    expect(g.maxRedeems).toBe(2);
+    expect((await app(g.code)).status).toBe(200); // polling doesn't count
+    expect((await app(`${g.code}/redeem`, "POST")).status).toBe(200);
+    expect((await app(`${g.code}/redeem`, "POST")).status).toBe(200);
+    const third = await app(`${g.code}/redeem`, "POST");
+    expect(third.status).toBe(410);
+    expect(await third.json()).toEqual({ error: "used up" });
+    expect((await app(g.code)).status).toBe(200); // those who have it keep it
+    const { gifts } = await (await admin("/gifts")).json<{ gifts: Gift[] }>();
+    expect(gifts[0].redeemed).toBe(2);
+    const page = await (await fetch(`/gift/${g.code}`)).text();
+    expect(page).toContain("used up");
+    expect(page).not.toContain("snowdoku://");
   });
 
   it("needs the client header and the right method", async () => {

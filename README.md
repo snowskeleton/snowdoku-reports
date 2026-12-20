@@ -43,11 +43,11 @@ For the developer, behind `Authorization: Bearer <ADMIN_TOKEN>`. `ADMIN_TOKEN` i
 
 ### Gift links
 
-Links that unlock the app without ads and without a subscription, for the developer to give away. A gift lasts forever or through a last day (UTC), and can be revoked. Stored in `gifts` (`migrations/0005_gifts.sql`): the code, the developer's note, the day it was made, its last day, whether it's revoked, and how many times the app took it. Nothing about who opened it.
+Links that unlock the app without ads and without a subscription, for the developer to give away. A gift lasts forever or through a last day (UTC), can cap how many times it's taken, and can be revoked. Stored in `gifts` (`migrations/0005_gifts.sql`, `0006_gift_limit.sql`): the code, the developer's note, the day it was made, its last day, whether it's revoked, how many times the app took it, and the cap (NULL for none). Nothing about who opened it.
 
 - `https://reports.lyonslabs.net/gift/<code>` is the link to send. With the app installed it opens the app (a universal link: `/.well-known/apple-app-site-association` lists `/gift/*` for `PK7HCG46US.net.snowskeleton.snowdoku`). Otherwise it's a page with an "Open in Snowdoku" button (`snowdoku://gift/<code>`) and the App Store link.
-- `POST /v1/gifts/<code>/redeem` (app header required): the app takes the gift. Answers `{ code, expires }` (`expires` null for forever) and counts it. `GET /v1/gifts/<code>` checks it again without counting; the app does that about once a day, so a revoked gift stops working there. Both answer 404 for an unknown code, 410 `{ error: "expired" | "revoked" }`, and are rate-limited.
-- Admin: `GET /v1/admin/gifts` lists them, `POST /v1/admin/gifts` with `{ "expires": "YYYY-MM-DD" | null, "note": "…" }` makes one (201, with its `url`), `DELETE /v1/admin/gifts/<code>` revokes one. The app's Settings → Gift Links does all three (on devices with the admin key).
+- `POST /v1/gifts/<code>/redeem` (app header required): the app takes the gift. Answers `{ code, expires }` (`expires` null for forever) and counts it. `GET /v1/gifts/<code>` checks it again without counting; the app does that about once a day, so a revoked gift stops working there. Both answer 404 for an unknown code, 410 `{ error: "expired" | "revoked" }`, and are rate-limited. Only redeems count toward a gift's cap: past it, a redeem answers 410 `{ error: "used up" }`, while re-checks by those who already have it keep working.
+- Admin: `GET /v1/admin/gifts` lists them, `POST /v1/admin/gifts` with `{ "expires": "YYYY-MM-DD" | null, "note": "…", "maxRedeems": n | null }` makes one (201, with its `url`), `DELETE /v1/admin/gifts/<code>` revokes one. The app's Settings → Gift Links does all three (on devices with the admin key).
 
 `GET /v1/health` returns `{"ok":true}`.
 
