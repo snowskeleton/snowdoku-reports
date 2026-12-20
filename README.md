@@ -41,6 +41,14 @@ For the developer, behind `Authorization: Bearer <ADMIN_TOKEN>`. `ADMIN_TOKEN` i
 - `GET /v1/admin/reports[?after=&since=&channel=&unguided=&limit=]`: reports in the app's `SolveReport` shape, by id, `limit` (default 500, at most 2,000) at a time; pass the answer's `next` as `after` for the next page (null at the end). `since` is a day, YYYY-MM-DD. With `order=recent`: the latest `limit` (default 50, at most 500) by day, one page.
 - `GET /v1/admin/rejections[?limit=]`: rejections, newest day first. `DELETE` clears them.
 
+### Gift links
+
+Links that unlock the app without ads and without a subscription, for the developer to give away. A gift lasts forever or through a last day (UTC), and can be revoked. Stored in `gifts` (`migrations/0005_gifts.sql`): the code, the developer's note, the day it was made, its last day, whether it's revoked, and how many times the app took it. Nothing about who opened it.
+
+- `https://reports.lyonslabs.net/gift/<code>` is the link to send. With the app installed it opens the app (a universal link: `/.well-known/apple-app-site-association` lists `/gift/*` for `PK7HCG46US.net.snowskeleton.snowdoku`). Otherwise it's a page with an "Open in Snowdoku" button (`snowdoku://gift/<code>`) and the App Store link.
+- `POST /v1/gifts/<code>/redeem` (app header required): the app takes the gift. Answers `{ code, expires }` (`expires` null for forever) and counts it. `GET /v1/gifts/<code>` checks it again without counting; the app does that about once a day, so a revoked gift stops working there. Both answer 404 for an unknown code, 410 `{ error: "expired" | "revoked" }`, and are rate-limited.
+- Admin: `GET /v1/admin/gifts` lists them, `POST /v1/admin/gifts` with `{ "expires": "YYYY-MM-DD" | null, "note": "…" }` makes one (201, with its `url`), `DELETE /v1/admin/gifts/<code>` revokes one. The app's Settings → Gift Links does all three (on devices with the admin key).
+
 `GET /v1/health` returns `{"ok":true}`.
 
 `GET /privacy` is the app's privacy policy as a web page, the App Store's privacy policy link. The text is the app's own `App/Resources/PrivacyPolicy.md`, copied into `src/privacy-policy.ts` by `node scripts/sync-privacy.mjs`. Run that whenever the app's policy changes, then commit and deploy.

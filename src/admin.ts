@@ -2,10 +2,10 @@
 // `Authorization: Bearer <ADMIN_TOKEN>` (a Worker secret; never in the app's release builds). Without
 // the secret set, every admin path answers 404 as if it didn't exist.
 
+import { adminGift, adminGifts, type GiftEnv } from "./gifts";
 import { CHANNELS } from "./validate";
 
-export interface AdminEnv {
-  DB: D1Database;
+export interface AdminEnv extends GiftEnv {
   ADMIN_TOKEN?: string;
 }
 
@@ -192,7 +192,11 @@ async function rejections(env: AdminEnv, params: URLSearchParams): Promise<Respo
 export async function handleAdmin(request: Request, env: AdminEnv, pathname: string): Promise<Response> {
   if (!env.ADMIN_TOKEN) return error(404, "not found");
   if (!(await authorized(request, env.ADMIN_TOKEN))) return error(401, "unauthorized");
-  const params = new URL(request.url).searchParams;
+  const url = new URL(request.url);
+  const params = url.searchParams;
+  if (pathname === "/v1/admin/gifts") return adminGifts(request, env, url.origin);
+  const gift = /^\/v1\/admin\/gifts\/([^/]+)$/.exec(pathname);
+  if (gift) return adminGift(request, env, gift[1]);
   const read = request.method === "GET" || request.method === "HEAD";
   switch (pathname) {
     case "/v1/admin/stats":

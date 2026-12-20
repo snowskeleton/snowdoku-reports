@@ -3,6 +3,7 @@
 // a bad app build shows up. The developer reads both through the admin API (src/admin.ts).
 
 import { handleAdmin } from "./admin";
+import { appSiteAssociation, giftPage, handleGift } from "./gifts";
 import { CLIENT_HEADER, MAX_REJECTIONS } from "./constants";
 import { privacyPage } from "./privacy";
 import { Invalid, LIMITS, rejectionInfo, reportId, toRow, type Row } from "./validate";
@@ -196,6 +197,15 @@ export default {
       if (request.method !== "POST") return error(405, "method not allowed");
       return postReports(request, env, ctx);
     }
+    if (pathname === "/.well-known/apple-app-site-association" || pathname === "/apple-app-site-association") {
+      return appSiteAssociation();
+    }
+    const gift = /^\/gift\/([^/]+)\/?$/.exec(pathname);
+    if (gift) {
+      if (request.method !== "GET" && request.method !== "HEAD") return error(405, "method not allowed");
+      return giftPage(env, gift[1]);
+    }
+    if (pathname.startsWith("/v1/gifts/")) return handleGift(request, env, pathname);
     if (pathname.startsWith("/v1/admin/")) return handleAdmin(request, env, pathname);
     return error(404, "not found");
   },
