@@ -22,6 +22,50 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM rejections");
 });
 
+describe("schema 5: guided and autoFilled", () => {
+  const row = async (id: string) =>
+    (await env.DB.prepare("SELECT guided, auto_filled FROM reports WHERE id = ?").bind(id.toLowerCase())
+      .first<{ guided: number | null; auto_filled: number | null }>())!;
+
+  it("stores both, and leaves them NULL for older schemas", async () => {
+    const guided = report({ schema: 5, guided: true, autoFilled: 0 }), finished = report({ schema: 5, guided: false, autoFilled: 14 });
+    const none = report({ schema: 5 }), old = report({ schema: 4, guided: true, autoFilled: 3 });
+    const out = await (await post([guided, finished, none, old])).json<{ stored: string[] }>();
+    expect(out.stored).toHaveLength(4);
+    expect(await row(guided.id)).toEqual({ guided: 1, auto_filled: 0 });
+    expect(await row(finished.id)).toEqual({ guided: 0, auto_filled: 14 });
+    expect(await row(none.id)).toEqual({ guided: null, auto_filled: null });
+    expect(await row(old.id)).toEqual({ guided: null, auto_filled: null });
+  });
+
+  it("rejects bad values", async () => {
+    const bad = [
+      ...[1, "true", 0].map((g) => report({ schema: 5, guided: g })),
+      ...[-1, 82, 2.5, "3", true].map((a) => report({ schema: 5, autoFilled: a })),
+    ];
+    const out = await (await post(bad)).json<{ stored: string[]; rejected: { error: string }[] }>();
+    expect(out.stored).toEqual([]);
+    expect(out.rejected.map((r) => r.error)).toEqual([...Array(3).fill("bad guided"), ...Array(5).fill("bad autoFilled")]);
+  });
+
+  it("exports them, counts them in stats, and filters guided games out", async () => {
+    const g = report({ schema: 5, guided: true }), f = report({ schema: 5, guided: false, autoFilled: 12 }), plain = report();
+    await post([g, f, plain]);
+    const { reports } = await get<{ reports: Record<string, unknown>[] }>("/reports");
+    const byId = (id: string) => reports.find((r) => r.id === id)!;
+    expect(byId(g.id)).toMatchObject({ schema: 5, guided: true });
+    expect("autoFilled" in byId(g.id)).toBe(false);
+    expect(byId(f.id)).toMatchObject({ guided: false, autoFilled: 12 });
+    expect("guided" in byId(plain.id) || "autoFilled" in byId(plain.id)).toBe(false);
+
+    const all = await get<{ total: number; guided: number; autoFilledGames: number }>("/stats");
+    expect(all).toMatchObject({ total: 3, guided: 1, autoFilledGames: 1 });
+    expect(await get("/stats?unguided=1")).toMatchObject({ total: 2, guided: 0, autoFilledGames: 1 });
+    expect((await get<{ reports: unknown[] }>("/reports?unguided=1")).reports).toHaveLength(2);
+    expect((await get<{ reports: unknown[] }>("/reports?order=recent&unguided=1")).reports).toHaveLength(2);
+  });
+});
+
 describe("schema 4: channel", () => {
   const channel = async (id: string) =>
     (await env.DB.prepare("SELECT channel FROM reports WHERE id = ?").bind(id.toLowerCase()).first<{ channel: string | null }>())!.channel;

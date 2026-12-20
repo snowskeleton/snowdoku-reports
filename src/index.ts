@@ -68,8 +68,8 @@ async function body(request: Request): Promise<string> {
 // player can give (or change) after the report first went out. A resend without one never clears it.
 const INSERT = `INSERT INTO reports
   (id, schema, app_version, platform, day, kind, puzzle, start, difficulty, hardest, drill_technique,
-   solver_level, seconds, mistakes, hints_used, move_count, moves, rating, channel)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+   solver_level, seconds, mistakes, hints_used, move_count, moves, rating, channel, guided, auto_filled)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT (id) DO UPDATE SET rating = excluded.rating
   WHERE excluded.rating IS NOT NULL AND excluded.rating IS NOT reports.rating`;
 
@@ -164,7 +164,7 @@ async function postReports(request: Request, env: Env, ctx: ExecutionContext): P
       rows.map((r) =>
         statement.bind(r.id, r.schema, r.app_version, r.platform, r.day, r.kind, r.puzzle, r.start, r.difficulty,
                        r.hardest, r.drill_technique, r.solver_level, r.seconds, r.mistakes, r.hints_used,
-                       r.move_count, r.moves, r.rating, r.channel),
+                       r.move_count, r.moves, r.rating, r.channel, r.guided, r.auto_filled),
       ),
     );
     results.forEach((res, i) => {

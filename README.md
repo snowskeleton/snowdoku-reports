@@ -7,7 +7,7 @@ A Cloudflare Worker that collects Snowdoku's solve reports into a D1 database. E
 
 ## What it stores
 
-One row per report, keyed by the game's UUID, so a report sent twice is stored once. The columns are the report's own fields: schema, app version, platform (iOS or macOS), the UTC day it was finished (no time of day), kind (random, daily, practice, drill), the puzzle, a drill's starting position, difficulty, hardest technique, drill technique, solver level, seconds, mistakes, hints used, the moves as a JSON array (`technique`, `seconds`, `at`, `mistakes`, `hintLevel`, `applied`), the player's optional 1–5 star rating (schema 3; NULL when none), and the channel: which build sent it, `debug`, `testflight`, `app_store` or `unknown` (schema 4; NULL for older reports). Debug builds upload too, so filter by channel for real players. See `migrations/`.
+One row per report, keyed by the game's UUID, so a report sent twice is stored once. The columns are the report's own fields: schema, app version, platform (iOS or macOS), the UTC day it was finished (no time of day), kind (random, daily, practice, drill), the puzzle, a drill's starting position, difficulty, hardest technique, drill technique, solver level, seconds, mistakes, hints used, the moves as a JSON array (`technique`, `seconds`, `at`, `mistakes`, `hintLevel`, `applied`), the player's optional 1–5 star rating (schema 3; NULL when none), the channel: which build sent it, `debug`, `testflight`, `app_store` or `unknown` (schema 4; NULL for older reports), whether the game was played in guided mode (`guided`, stored 1/0; every move of a guided game is an answer-level hint, so leave these out of hint stats), and `autoFilled`, how many cells Finish filled (0–81; those cells have no moves) (both schema 5; NULL for older reports or when not sent). Debug builds upload too, so filter by channel for real players. See `migrations/`.
 
 Reports the Worker turns away go to a `rejections` table: the error, the report's id, schema, app version, platform, channel and day when they're well formed, a count of how often it was sent, and the first 4,000 characters of the report as sent. A request that couldn't be read at all (bad gzip or JSON, too large) is counted the same way, with no report id. Only requests with the app's header are recorded. The table stops taking new rows at 5,000 (rows already there still count up).
 
@@ -22,7 +22,7 @@ Players turn uploads off with the same switch as usage metrics (Settings → Ana
 `POST /v1/reports`
 
 - Headers: `Content-Encoding: gzip`, `X-Snowdoku-Client: snowdoku-app-v1`. The header value ships in the app, so it isn't a secret. It just keeps casual scanners out. Without it the Worker answers 403.
-- Body: a JSON array of `SolveReport`s (schema 2, 3 or 4), gzipped. Plain JSON also works.
+- Body: a JSON array of `SolveReport`s (schema 2 to 5), gzipped. Plain JSON also works.
 - Limits: 100 reports per request, 256 KB as sent, 2 MB unzipped, 100 moves per report, 30 requests a minute per client. Over a limit: 413 or 429.
 - Each report is checked on its own. A bad one is rejected and the rest are still stored. Only a body that isn't a JSON array fails the whole request (400).
 - Response:
@@ -37,8 +37,8 @@ Players turn uploads off with the same switch as usage metrics (Settings → Ana
 
 For the developer, behind `Authorization: Bearer <ADMIN_TOKEN>`. `ADMIN_TOKEN` is a Worker secret (`wrangler secret put ADMIN_TOKEN`); the local copy is `~/.config/snowdoku/report-admin-token`. Without the secret, these paths answer 404. Previews have no secret, so the admin API is off there. The app's Debug builds carry the token and save it in the iCloud Keychain; any build that finds it there shows Settings → Report Data (see the app's `App/ReportData/`).
 
-- `GET /v1/admin/stats[?channel=]`: totals, first and last day, ratings, and counts by channel, app version, platform, kind, difficulty (with average time, mistakes, hints and rating), hardest technique, and the latest 30 days; plus the rejection count. `channel` is `debug`, `testflight`, `app_store`, `unknown`, or `none` (reports that didn't say); it filters everything but the channel counts.
-- `GET /v1/admin/reports[?after=&since=&channel=&limit=]`: reports in the app's `SolveReport` shape, by id, `limit` (default 500, at most 2,000) at a time; pass the answer's `next` as `after` for the next page (null at the end). `since` is a day, YYYY-MM-DD. With `order=recent`: the latest `limit` (default 50, at most 500) by day, one page.
+- `GET /v1/admin/stats[?channel=&unguided=1]`: totals (with `guided`, the guided games, and `autoFilledGames`, those where Finish filled cells), first and last day, ratings, and counts by channel, app version, platform, kind, difficulty (with average time, mistakes, hints and rating), hardest technique, and the latest 30 days; plus the rejection count. `channel` is `debug`, `testflight`, `app_store`, `unknown`, or `none` (reports that didn't say); it filters everything but the channel counts. `unguided=1` leaves out guided games (it works on `reports` too).
+- `GET /v1/admin/reports[?after=&since=&channel=&unguided=&limit=]`: reports in the app's `SolveReport` shape, by id, `limit` (default 500, at most 2,000) at a time; pass the answer's `next` as `after` for the next page (null at the end). `since` is a day, YYYY-MM-DD. With `order=recent`: the latest `limit` (default 50, at most 500) by day, one page.
 - `GET /v1/admin/rejections[?limit=]`: rejections, newest day first. `DELETE` clears them.
 
 `GET /v1/health` returns `{"ok":true}`.
@@ -87,7 +87,7 @@ When the report fields change, the app bumps `SolveReport.schema`. Add the new n
 The scripts use the admin API, so they need the admin token (`$SNOWDOKU_ADMIN_TOKEN` or `~/.config/snowdoku/report-admin-token`), not a Cloudflare login. Each takes `--local` (the `wrangler dev` server, with `ADMIN_TOKEN` in `.dev.vars`) or `--url <base>`.
 
 ```sh
-npm run stats                           # how collection is going (--channel app_store, --json)
+npm run stats                           # how collection is going (--channel app_store, --unguided, --json)
 npm run rejections                      # what was turned away (--samples, --clear)
 ./scripts/export.sh                     # exports/reports-<UTC date>.jsonl
 ./scripts/export.sh --since 2026-12-01  # only reports finished on or after that day (also --channel)

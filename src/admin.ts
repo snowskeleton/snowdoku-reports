@@ -38,6 +38,9 @@ function channelFilter(params: URLSearchParams): { sql: string; binds: string[] 
   return { sql: "channel = ?", binds: [c] };
 }
 
+/** `?unguided=1` leaves out guided games (schema 5), whose every move is an answer-level hint. */
+const unguided = (params: URLSearchParams) => (params.get("unguided") === "1" ? "guided IS NOT 1" : "");
+
 const where = (...clauses: string[]) => {
   const c = clauses.filter(Boolean);
   return c.length ? `WHERE ${c.join(" AND ")}` : "";
@@ -46,13 +49,15 @@ const where = (...clauses: string[]) => {
 async function stats(env: AdminEnv, params: URLSearchParams): Promise<Response> {
   const f = channelFilter(params);
   if (f instanceof Response) return f;
-  const w = where(f.sql);
+  const u = unguided(params);
+  const w = where(f.sql, u);
   const q = (sql: string, binds = f.binds) => env.DB.prepare(sql).bind(...binds);
   const [totals, ratings, channels, versions, platforms, kinds, difficulties, days, hardest, rejections] =
     await env.DB.batch([
       q(`SELECT COUNT(*) AS total, COUNT(rating) AS rated, AVG(rating) AS avgRating, AVG(seconds) AS avgSeconds,
-                MIN(day) AS firstDay, MAX(day) AS lastDay FROM reports ${w}`),
-      q(`SELECT rating, COUNT(*) AS count FROM reports ${where(f.sql, "rating IS NOT NULL")} GROUP BY rating ORDER BY rating`),
+                MIN(day) AS firstDay, MAX(day) AS lastDay, COALESCE(SUM(guided = 1), 0) AS guided,
+                COALESCE(SUM(auto_filled > 0), 0) AS autoFilledGames FROM reports ${w}`),
+      q(`SELECT rating, COUNT(*) AS count FROM reports ${where(f.sql, u, "rating IS NOT NULL")} GROUP BY rating ORDER BY rating`),
       // Every channel, whatever the filter: it's what the filter picks from.
       q(`SELECT channel, COUNT(*) AS count FROM reports GROUP BY channel ORDER BY count DESC`, []),
       q(`SELECT app_version AS appVersion, COUNT(*) AS count FROM reports ${w} GROUP BY app_version ORDER BY count DESC LIMIT 20`),
@@ -99,6 +104,8 @@ interface ReportRow {
   moves: string;
   rating: number | null;
   channel: string | null;
+  guided: number | null;
+  auto_filled: number | null;
 }
 
 /** A stored row as the app's `SolveReport` (its field names and shape), so the app's `Codable`
@@ -124,6 +131,8 @@ export function toReport(r: ReportRow) {
   if (r.solver_level !== null) report.solverLevel = r.solver_level;
   if (r.rating !== null) report.rating = r.rating;
   if (r.channel !== null) report.channel = r.channel;
+  if (r.guided !== null && r.guided !== undefined) report.guided = r.guided === 1;
+  if (r.auto_filled !== null && r.auto_filled !== undefined) report.autoFilled = r.auto_filled;
   return report;
 }
 
@@ -145,7 +154,7 @@ async function reports(env: AdminEnv, params: URLSearchParams): Promise<Response
   if (f instanceof Response) return f;
   const since = params.get("since");
   if (since !== null && !DAY.test(since)) return error(400, "since takes a day, YYYY-MM-DD");
-  const clauses = [f.sql];
+  const clauses = [f.sql, unguided(params)];
   const binds: (string | number)[] = [...f.binds];
   if (since !== null) {
     clauses.push("day >= ?");

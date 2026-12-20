@@ -1,4 +1,4 @@
-// Checks one SolveReport (schema 2, 3 or 4, from the Snowdoku app's App/Statistics/SolveReport.swift) and
+// Checks one SolveReport (schema 2 to 5, from the Snowdoku app's App/Statistics/SolveReport.swift) and
 // turns it into a database row. Unknown fields are dropped, never stored.
 
 export const LIMITS = {
@@ -14,7 +14,7 @@ export const LIMITS = {
   identifier: 48,
 };
 
-export const SCHEMAS = [2, 3, 4];
+export const SCHEMAS = [2, 3, 4, 5];
 /** Which build sent a report (schema 4). */
 export const CHANNELS = ["debug", "testflight", "app_store", "unknown"];
 const KINDS = ["random", "daily", "practice", "drill"];
@@ -69,6 +69,10 @@ export interface Row {
   moves: string;
   rating: number | null;
   channel: string | null;
+  /** Schema 5: the game was played in guided mode (1) or not (0); NULL when not sent. */
+  guided: number | null;
+  /** Schema 5: cells Finish filled, which have no moves. */
+  auto_filled: number | null;
 }
 
 export class Invalid extends Error {}
@@ -185,5 +189,11 @@ export function toRow(v: unknown): Row {
     rating: schema >= 3 ? rating(v.rating) : null,
     // Schema 4 says which build sent it; it may be missing, but a value must be a known one.
     channel: schema >= 4 && v.channel !== undefined && v.channel !== null ? oneOf(v, "channel", CHANNELS) : null,
+    // Schema 5: guided mode (every move is an answer-level hint there) and how many cells Finish filled.
+    guided: schema >= 5 && v.guided !== undefined && v.guided !== null ? (() => {
+      if (typeof v.guided !== "boolean") throw new Invalid("bad guided");
+      return v.guided ? 1 : 0;
+    })() : null,
+    auto_filled: schema >= 5 && v.autoFilled !== undefined && v.autoFilled !== null ? int(v, "autoFilled", 0, 81) : null,
   };
 }
