@@ -1,15 +1,17 @@
 // Shared by the scripts that read the server through its admin API (export, stats, rejections).
-// The token is the Worker's ADMIN_TOKEN secret: $SNOWDOKU_ADMIN_TOKEN, or the file
-// ~/.config/snowdoku/report-admin-token. No Cloudflare login needed.
+// The token is the Worker's ADMIN_TOKEN secret: $SNOWDOKU_ADMIN_TOKEN, or Bitwarden Secrets Manager
+// (SNOWDOKU_REPORT_ADMIN_TOKEN, through ~/.local/bin/bws-get). No Cloudflare login needed.
 //
 //   --local        the `wrangler dev` server (http://localhost:8787, token from .dev.vars)
 //   --url <base>   any other server, e.g. a branch preview
 
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const TOKEN_FILE = join(homedir(), ".config", "snowdoku", "report-admin-token");
+const BWS_GET = join(homedir(), ".local", "bin", "bws-get");
+const SECRET = "SNOWDOKU_REPORT_ADMIN_TOKEN";
 
 export function option(args, name) {
   const at = args.indexOf(name);
@@ -24,9 +26,9 @@ function token(local) {
     if (m) return m[1];
   }
   try {
-    return readFileSync(TOKEN_FILE, "utf8").trim();
+    return execFileSync(BWS_GET, [SECRET], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
   } catch {
-    console.error(`No admin token: set SNOWDOKU_ADMIN_TOKEN or write it to ${TOKEN_FILE}`);
+    console.error(`No admin token: set SNOWDOKU_ADMIN_TOKEN, or check that ${BWS_GET} can read ${SECRET}`);
     process.exit(2);
   }
 }
