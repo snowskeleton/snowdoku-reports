@@ -35,7 +35,7 @@ Players turn uploads off with the same switch as usage metrics (Settings → Ana
 
 ### Admin API
 
-For the developer, behind `Authorization: Bearer <ADMIN_TOKEN>`. `ADMIN_TOKEN` is a Worker secret (`wrangler secret put ADMIN_TOKEN`); the local copy is `~/.config/snowdoku/report-admin-token`. Without the secret, these paths answer 404. Previews have no secret, so the admin API is off there. The app's Debug builds carry the token and save it in the iCloud Keychain; any build that finds it there shows Settings → Report Data (see the app's `App/ReportData/`).
+For the developer, behind `Authorization: Bearer <ADMIN_TOKEN>`. `ADMIN_TOKEN` is a Worker secret (`wrangler secret put ADMIN_TOKEN`); the developer's copy is `SNOWDOKU_REPORT_ADMIN_TOKEN` in Bitwarden Secrets Manager. Without the secret, these paths answer 404. Previews have no secret, so the admin API is off there. A Debug build of the app given the token saves it in the iCloud Keychain; any build that finds it there shows Settings → Report Data (see the app's `App/ReportData/`).
 
 - `GET /v1/admin/stats[?channel=&unguided=1]`: totals (with `guided`, the guided games, and `autoFilledGames`, those where Finish filled cells), first and last day, ratings, and counts by channel, app version, platform, kind, difficulty (with average time, mistakes, hints and rating), hardest technique, and the latest 30 days; plus the rejection count. `channel` is `debug`, `testflight`, `app_store`, `unknown`, or `none` (reports that didn't say); it filters everything but the channel counts. `unguided=1` leaves out guided games (it works on `reports` too).
 - `GET /v1/admin/reports[?after=&since=&channel=&unguided=&limit=]`: reports in the app's `SolveReport` shape, by id, `limit` (default 500, at most 2,000) at a time; pass the answer's `next` as `after` for the next page (null at the end). `since` is a day, YYYY-MM-DD. With `order=recent`: the latest `limit` (default 50, at most 500) by day, one page.
@@ -92,7 +92,7 @@ When the report fields change, the app bumps `SolveReport.schema`. Add the new n
 
 ## Reading the data
 
-The scripts use the admin API, so they need the admin token (`$SNOWDOKU_ADMIN_TOKEN` or `~/.config/snowdoku/report-admin-token`), not a Cloudflare login. Each takes `--local` (the `wrangler dev` server, with `ADMIN_TOKEN` in `.dev.vars`) or `--url <base>`.
+The scripts use the admin API, so they need the admin token (`$SNOWDOKU_ADMIN_TOKEN`, or Bitwarden Secrets Manager through `~/.local/bin/bws-get`, a local helper that prints a secret by name), not a Cloudflare login. Each takes `--local` (the `wrangler dev` server, with `ADMIN_TOKEN` in `.dev.vars`) or `--url <base>`.
 
 ```sh
 npm run stats                           # how collection is going (--channel app_store, --unguided, --json)

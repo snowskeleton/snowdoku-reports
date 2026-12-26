@@ -4,7 +4,7 @@ A Cloudflare Worker (`src/index.ts`) that stores the Snowdoku app's solve report
 
 ## Checking on the data
 
-When the user asks how collection is going, use the admin API through the scripts. They need no Cloudflare login, just the token in `~/.config/snowdoku/report-admin-token`:
+When the user asks how collection is going, use the admin API through the scripts. They need no Cloudflare login, just the token, which they read from Bitwarden Secrets Manager:
 
 ```sh
 npm run stats                        # totals, channels, versions, difficulties, ratings, latest days, rejection count
@@ -22,4 +22,4 @@ npm run rejections -- --samples      # what was turned away, and why
 - Production (`snowdoku-reports`) is read-only for you. Never write to it or run `wrangler d1 execute` that changes it. Schema changes go through `migrations/` and a deploy.
 - Push to `main` deploys to production through Workers Builds (tests, migrations, deploy). Run `npm test` and `npm run typecheck` before pushing.
 - Privacy: no IP addresses, headers, user agents, receive times, or install/device identifiers, ever. Ask the user before adding any field to what's stored. Keep `src/index.ts` exporting only the handler (constants live in `src/constants.ts`); workerd refuses other exports.
-- The `ADMIN_TOKEN` secret and the local token file must match. The app's Debug builds read the same token from `Snowdoku iOS/Config/Secrets.xcconfig` (gitignored). If you rotate it, update all three: `wrangler secret put ADMIN_TOKEN`, the file, and `Secrets.xcconfig`.
+- The `ADMIN_TOKEN` secret and `SNOWDOKU_REPORT_ADMIN_TOKEN` in Bitwarden must match. If you rotate it, update both (`wrangler secret put ADMIN_TOKEN`, then Bitwarden), and give the app the new one: `Scripts/report-admin-key.sh` in the app's repo, then one launch of a Debug build.
