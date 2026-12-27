@@ -19,15 +19,9 @@ export const SCHEMAS = [2, 3, 4, 5];
 export const CHANNELS = ["debug", "testflight", "app_store", "unknown"];
 const KINDS = ["random", "daily", "practice", "drill"];
 const PLATFORMS = ["iOS", "macOS"];
-const LEVELS = [
-  "beginner1", "beginner2",
-  "easy1", "easy2", "easy3",
-  "medium1", "medium2", "medium3", "medium4",
-  "hard1", "hard2", "hard3", "hard4",
-  "expert1", "expert2", "expert3", "expert4",
-  "master1", "master2", "master3",
-  "impossible",
-];
+// The app's Level raw values: a tier and a step, or "impossible". Tiers gain steps as the engine grows
+// (beginner3 came with pair singles), so any single-digit step is accepted.
+const LEVEL = /^(?:(?:beginner|easy|medium|hard|expert|master)[1-9]|impossible)$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // 81 cells, 0 or "." for an empty one. The app's `Grid.string` writes ".", so every report up to app
 // 0.1 used dots; they're stored as 0s, the one format exports have.
@@ -180,7 +174,7 @@ export function toRow(v: unknown): Row {
     difficulty: int(v, "difficulty", 1, 7),
     hardest: str(v, "hardest", TECHNIQUE),
     drill_technique: optStr(v, "drillTechnique", TECHNIQUE),
-    solver_level: v.solverLevel === undefined || v.solverLevel === null ? null : oneOf(v, "solverLevel", LEVELS),
+    solver_level: optStr(v, "solverLevel", LEVEL),
     seconds: num(v, "seconds", MAX_SECONDS),
     mistakes: int(v, "mistakes", 0, MAX_COUNT),
     hints_used: int(v, "hintsUsed", 0, MAX_COUNT),

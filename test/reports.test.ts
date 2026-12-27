@@ -11,6 +11,14 @@ describe("POST /v1/reports", () => {
     await env.DB.exec("DELETE FROM rejections");
   });
 
+  it("stores solver levels from every tier, beginner3 included", async () => {
+    const levels = ["beginner1", "beginner2", "beginner3", "easy1", "medium4", "hard4", "expert4", "master3", "impossible"];
+    const reports = levels.map((solverLevel) => report({ solverLevel }));
+    const res = await post(reports);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ stored: reports.map((r) => r.id.toLowerCase()), rejected: [] });
+  });
+
   it("stores a gzipped batch, one row per report", async () => {
     const a = report(), b = report({ kind: "drill", start: grid, drillTechnique: "xWing", solverLevel: null });
     const res = await post([a, b]);
