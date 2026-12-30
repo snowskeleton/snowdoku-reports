@@ -51,7 +51,7 @@ Links that unlock the app without ads and without a subscription, for the develo
 
 `GET /v1/health` returns `{"ok":true}`.
 
-`GET /privacy` is the app's privacy policy as a web page, the App Store's privacy policy link. The text is the app's own `App/Resources/PrivacyPolicy.md`, copied into `src/privacy-policy.ts` by `node scripts/sync-privacy.mjs`. Run that whenever the app's policy changes, then commit and deploy.
+`GET /privacy` redirects to the app's privacy policy on GitHub (`App/Resources/PrivacyPolicy.md` on the app repo's `main`, which is also what the App Store links to). There's no copy here.
 
 ## Develop
 
