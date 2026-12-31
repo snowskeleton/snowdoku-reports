@@ -1,4 +1,4 @@
-// Checks one SolveReport (schema 2 to 5, from the Snowdoku app's App/Statistics/SolveReport.swift) and
+// Checks one SolveReport (schema 2 to 6, from the Snowdoku app's App/Statistics/SolveReport.swift) and
 // turns it into a database row. Unknown fields are dropped, never stored.
 
 export const LIMITS = {
@@ -14,7 +14,7 @@ export const LIMITS = {
   identifier: 48,
 };
 
-export const SCHEMAS = [2, 3, 4, 5];
+export const SCHEMAS = [2, 3, 4, 5, 6];
 /** Which build sent a report (schema 4). */
 export const CHANNELS = ["debug", "testflight", "app_store", "unknown"];
 const KINDS = ["random", "daily", "practice", "drill"];
@@ -39,6 +39,8 @@ export interface Move {
   seconds: number;
   at: number;
   mistakes: number;
+  /** Schema 6: the cell filled, 0 to 80 in reading order; missing when the app doesn't know it. */
+  cell?: number;
   hintLevel?: number;
   applied: boolean;
 }
@@ -101,7 +103,7 @@ function int(o: Record<string, unknown>, key: string, min: number, max: number):
   return v;
 }
 
-function move(v: unknown): Move {
+function move(v: unknown, schema: number): Move {
   if (!isObject(v)) throw new Invalid("bad move");
   const m: Move = {
     technique: str(v, "technique", TECHNIQUE),
@@ -114,6 +116,7 @@ function move(v: unknown): Move {
     })(),
   };
   if (v.hintLevel !== undefined && v.hintLevel !== null) m.hintLevel = int(v, "hintLevel", 0, 100);
+  if (schema >= 6 && v.cell !== undefined && v.cell !== null) m.cell = int(v, "cell", 0, 80);
   return m;
 }
 
@@ -161,7 +164,7 @@ export function toRow(v: unknown): Row {
   const id = str(v, "id", UUID).toLowerCase();
   if (!Array.isArray(v.moves)) throw new Invalid("bad moves");
   if (v.moves.length > LIMITS.moves) throw new Invalid("too many moves");
-  const moves = v.moves.map(move);
+  const moves = v.moves.map((m) => move(m, schema));
   return {
     id,
     schema,
