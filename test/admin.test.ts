@@ -66,6 +66,28 @@ describe("schema 5: guided and autoFilled", () => {
   });
 });
 
+describe("schema 6: the cell each move filled", () => {
+  const move = (cell?: unknown) => ({ technique: "nakedSingle", seconds: 1, at: 1, mistakes: 0, applied: false, cell });
+
+  it("stores it, and leaves it out when missing or from an older schema", async () => {
+    const r = report({ schema: 6, moves: [move(0), move(80), move(null), move()] }), old = report({ schema: 5, moves: [move(3)] });
+    const out = await (await post([r, old])).json<{ stored: string[] }>();
+    expect(out.stored).toHaveLength(2);
+    const cells = async (id: string) => {
+      const row = await env.DB.prepare("SELECT moves FROM reports WHERE id = ?").bind(id.toLowerCase()).first<{ moves: string }>();
+      return JSON.parse(row!.moves).map((m: { cell?: number }) => m.cell);
+    };
+    expect(await cells(r.id)).toEqual([0, 80, undefined, undefined]);
+    expect(await cells(old.id)).toEqual([undefined]);
+  });
+
+  it("rejects a cell off the board", async () => {
+    const bad = [-1, 81, 2.5, "3"].map((c) => report({ schema: 6, moves: [move(c)] }));
+    const out = await (await post(bad)).json<{ rejected: { error: string }[] }>();
+    expect(out.rejected.map((r) => r.error)).toEqual(Array(4).fill("bad cell"));
+  });
+});
+
 describe("schema 4: channel", () => {
   const channel = async (id: string) =>
     (await env.DB.prepare("SELECT channel FROM reports WHERE id = ?").bind(id.toLowerCase()).first<{ channel: string | null }>())!.channel;
