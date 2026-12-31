@@ -4,8 +4,7 @@
 
 import { handleAdmin } from "./admin";
 import { appSiteAssociation, giftPage, handleGift } from "./gifts";
-import { CLIENT_HEADER, MAX_REJECTIONS } from "./constants";
-import { privacyPage } from "./privacy";
+import { CLIENT_HEADER, MAX_REJECTIONS, PRIVACY_POLICY_URL } from "./constants";
 import { Invalid, LIMITS, rejectionInfo, reportId, toRow, type Row } from "./validate";
 
 export interface Env {
@@ -191,7 +190,7 @@ export default {
     }
     if (pathname === "/privacy" || pathname === "/privacy/") {
       if (request.method !== "GET" && request.method !== "HEAD") return error(405, "method not allowed");
-      return privacyPage();
+      return Response.redirect(PRIVACY_POLICY_URL, 302);
     }
     if (pathname === "/v1/reports") {
       if (request.method !== "POST") return error(405, "method not allowed");
